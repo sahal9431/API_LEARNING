@@ -1,26 +1,127 @@
 from utils.api_commons import assert_status_code
+import pytest
 
-def test_create_and_get_booking(api_request_context):
-    User_data={
-            "firstname": "Jim",
-            "lastname": "Brown",
-            "totalprice": 111,
-            "depositpaid": True,
-            "bookingdates": {
-                "checkin": "2026-01-01",
-                "checkout": "2026-01-05"
-            },
-            "additionalneeds": "Breakfast"
-        }
-    response = api_request_context.post("booking", data=User_data)
-    assert_status_code(response, 200)
-    body = response.json()
-    #print(body)
-    booking_id = body["bookingid"]
-    
+def test_create_and_get_booking(api_request_context, create_booking):
+    booking_id = create_booking
     get_booking_response = api_request_context.get(f"booking/{booking_id}")
     assert_status_code(get_booking_response, 200)
     body = get_booking_response.json()
-    print(body)
     first_name = body["firstname"]
     assert first_name == "Jim", f"Expected firstname 'Jim', but got '{first_name}'"
+
+@pytest.mark.parametrize("firstname, lastname, totalprice, depositpaid", [
+    ("Jim", "Brown", 111, True),
+    ("Alice", "Smith", 250, False),
+    ("Bob", "Jones", 0, True),
+    ("A", "B", 999999, False),
+])
+def test_create_booking_with_various_data(api_request_context, firstname, lastname, totalprice, depositpaid):
+    booking_data = {
+        "firstname": firstname,
+        "lastname": lastname,
+        "totalprice": totalprice,
+        "depositpaid": depositpaid,
+        "bookingdates": {"checkin": "2026-01-01", "checkout": "2026-01-10"}
+    }
+    create_response = api_request_context.post("booking", data=booking_data)
+    assert_status_code(create_response, 200)
+    body = create_response.json()
+    booking_id = body["bookingid"]
+    get_booking_response = api_request_context.get(f"booking/{booking_id}")
+    assert_status_code(get_booking_response, 200)
+    get_body = get_booking_response.json()
+    assert get_body["firstname"] == firstname, f"Expected firstname '{firstname}', but got '{get_body['firstname']}'"
+    assert get_body["lastname"] == lastname, f"Expected lastname '{lastname}', but got '{get_body['lastname']}'"
+    assert get_body["totalprice"] == totalprice, f"Expected totalprice '{totalprice}', but got '{get_body['totalprice']}'"
+    assert get_body["depositpaid"] == depositpaid, f"Expected depositpaid '{depositpaid}', but got '{get_body['depositpaid']}'"
+
+def test_update_booking_with_auth(api_request_context, create_token, create_booking):
+    update_data={
+            "firstname": "Jane",
+            "lastname": "Smith",
+            "totalprice": 250,
+            "depositpaid": True,
+            "bookingdates": {"checkin": "2026-02-01", "checkout": "2026-02-10"}
+        }
+    token = create_token
+    booking_id = create_booking
+    update_response = api_request_context.put(f"booking/{booking_id}", 
+                                              data=update_data, 
+                                              headers={"cookie": f"token={token}"})
+    assert_status_code(update_response, 200)
+    body = update_response.json()
+    last_name = body["lastname"]
+    assert last_name == "Smith", f"Expected lastname 'Smith', but got '{last_name}'"
+
+def test_update_booking_without_auth(api_request_context, create_booking):
+    update_data={
+            "firstname": "Jane",
+            "lastname": "Smith",
+            "totalprice": 250,
+            "depositpaid": True,
+            "bookingdates": {"checkin": "2026-02-01", "checkout": "2026-02-10"}
+        }
+    booking_id = create_booking
+    update_response = api_request_context.put(f"booking/{booking_id}", data=update_data)
+    assert_status_code(update_response, 403)
+
+def test_update_booking_with_invalid_token(api_request_context, create_booking):
+    update_data={
+            "firstname": "Jane",
+            "lastname": "Smith",
+            "totalprice": 250,
+            "depositpaid": True,
+            "bookingdates": {"checkin": "2026-02-01", "checkout": "2026-02-10"}
+        }
+    booking_id = create_booking
+    update_response = api_request_context.put(f"booking/{booking_id}", data=update_data, 
+                                              headers={"cookie":f"token=invalid_token"})
+    assert_status_code(update_response, 403)
+
+def test_update_booking_with_invalid_booking_id(api_request_context, create_token):
+    update_data={
+            "firstname": "Jane",
+            "lastname": "Smith",
+            "totalprice": 250,
+            "depositpaid": True,
+            "bookingdates": {"checkin": "2026-02-01", "checkout": "2026-02-10"}
+        }
+    token = create_token
+    invalid_booking_id = 999999
+    update_response = api_request_context.put(f"booking/{invalid_booking_id}", data=update_data, 
+                                              headers={"cookie": f"token={token}"})
+    assert_status_code(update_response, 405)
+
+def test_update_booking_with_invalid_data(api_request_context, create_token, create_booking):
+    update_data={
+            "firstname": 123,
+            "lastname": True,
+            "totalprice": "invalid_price",
+            "depositpaid": "not_a_boolean",
+            "bookingdates": {"checkin": "invalid_date", "checkout": "invalid_date"}
+        }
+    token = create_token
+    booking_id = create_booking
+    update_response = api_request_context.put(f"booking/{booking_id}", data=update_data, 
+                                              headers={"cookie": f"token={token}"})
+    assert_status_code(update_response, 500)
+
+def test_update_booking_missing_fields(api_request_context, create_token, create_booking):
+    update_data={
+            "firstname": "OnlyFirstName"
+        }
+    token = create_token
+    booking_id = create_booking
+    update_response = api_request_context.put(f"booking/{booking_id}", data=update_data, 
+                                              headers={"cookie": f"token={token}"})
+    assert_status_code(update_response, 400)
+    #print(update_response.status_code, update_response.text)
+    status_text = update_response.text()
+    assert "Bad Request" in status_text, f"Expected error message 'Bad Request', but got '{status_text}'"
+
+def test_delete_booking(api_request_context, create_token, create_booking):
+    delete_response = api_request_context.delete(f"booking/{create_booking}", 
+                                                 headers={"cookie": f"token={create_token}"})
+    assert_status_code(delete_response, 201)
+    get_response = api_request_context.get(f"booking/{create_booking}")
+    assert_status_code(get_response, 404)
