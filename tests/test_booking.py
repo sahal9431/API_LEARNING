@@ -1,5 +1,8 @@
 from utils.api_commons import assert_status_code
 import pytest
+import re
+from jsonschema import validate
+from schemas.booking_schema import BOOKING_SCHEMA, CREATE_BOOKING_RESPONSE_SCHEMA
 
 def test_create_and_get_booking(api_request_context, create_booking):
     booking_id = create_booking
@@ -34,6 +37,65 @@ def test_create_booking_with_various_data(api_request_context, firstname, lastna
     assert get_body["lastname"] == lastname, f"Expected lastname '{lastname}', but got '{get_body['lastname']}'"
     assert get_body["totalprice"] == totalprice, f"Expected totalprice '{totalprice}', but got '{get_body['totalprice']}'"
     assert get_body["depositpaid"] == depositpaid, f"Expected depositpaid '{depositpaid}', but got '{get_body['depositpaid']}'"
+
+def test_create_booking_matches_schema(api_request_context):
+    booking_data = {
+        "firstname": "Jim",
+        "lastname": "Brown",
+        "totalprice": 111,
+        "depositpaid": True,
+        "bookingdates": {"checkin": "2026-01-01", "checkout": "2026-01-05"}
+    }
+    create_response = api_request_context.post("booking", data=booking_data)
+    assert_status_code(create_response, 200)
+    body = create_response.json()
+    validate(instance=body, schema=CREATE_BOOKING_RESPONSE_SCHEMA)
+
+@pytest.mark.parametrize("invalid_booking, description", [
+    ({"firstname": "OnlyFirst"}, "missing lastname and other fields"),
+    ({}, "completely empty payload"),
+    (
+        {
+            "firstname": "Jim", "lastname": "Brown", "totalprice": "not_a_number",
+            "depositpaid": True,
+            "bookingdates": {"checkin": "2026-01-01", "checkout": "2026-01-05"}
+        },
+        "totalprice as string instead of number"
+    ),
+    (
+        {
+            "firstname": "Jim", "lastname": "Brown", "totalprice": 100,
+            "depositpaid": True,
+            "bookingdates": {"checkin": "invalid-date", "checkout": "2026-01-05"}
+        },
+        "invalid date format"
+    ),
+])
+def test_create_booking_with_invalid_data(api_request_context, invalid_booking, description):
+    response = api_request_context.post("booking", data=invalid_booking)
+    content_type = response.headers.get("content-type", "")
+    if "application/json" in content_type:
+        body = response.json()
+    else:
+        body = response.text()
+    #print(f"\n[{description}] status_code={response.status}, body={body}")
+    if description == "missing lastname and other fields":
+        assert_status_code(response, 500)
+        assert "Internal Server Error" in body, f"Expected 'Internal Server Error', but got '{body}'"
+    elif description == "completely empty payload":
+        assert_status_code(response, 500)
+        assert "Internal Server Error" in body, f"Expected 'Internal Server Error', but got '{body}'"
+    elif description == "totalprice as string instead of number":
+        assert_status_code(response, 200)
+        assert "bookingid" in body, f"Expected 'bookingid' in response, but got '{body}'"
+        total_price = body["booking"]["totalprice"]
+        assert total_price is None, f"Expected 'totalprice' to be None, but got '{total_price}'"
+        #assert isinstance(total_price, float), f"Expected 'totalprice' to be a float, but got '{total_price}'"
+    elif description == "invalid date format":
+        assert_status_code(response, 200)
+        assert "bookingid" in body, f"Expected 'bookingid' in response, but got '{body}'"
+        checkin_date = body["booking"]["bookingdates"]["checkin"]
+        assert not re.match(r"\d{4}-\d{2}-\d{2}", checkin_date), f"Expected 'checkin' to not match date format, but got '{checkin_date}'"
 
 def test_update_booking_with_auth(api_request_context, create_token, create_booking):
     update_data={
@@ -118,6 +180,12 @@ def test_update_booking_missing_fields(api_request_context, create_token, create
     #print(update_response.status_code, update_response.text)
     status_text = update_response.text()
     assert "Bad Request" in status_text, f"Expected error message 'Bad Request', but got '{status_text}'"
+
+def test_get_booking_matches_schema(api_request_context, create_booking):
+    response = api_request_context.get(f"booking/{create_booking}")
+    assert_status_code(response, 200)
+    body = response.json()
+    validate(instance=body, schema=BOOKING_SCHEMA)
 
 def test_delete_booking(api_request_context, create_token, create_booking):
     delete_response = api_request_context.delete(f"booking/{create_booking}", 
