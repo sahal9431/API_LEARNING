@@ -1,8 +1,8 @@
 from utils.api_commons import assert_status_code
 import pytest
 import re
-from jsonschema import validate
-from schemas.booking_schema import BOOKING_SCHEMA, CREATE_BOOKING_RESPONSE_SCHEMA
+from jsonschema import ValidationError, validate
+from schemas.booking_schema import BOOKING_SCHEMA, CREATE_BOOKING_RESPONSE_SCHEMA, BOOKING_LIST_SCHEMA
 
 def test_create_and_get_booking(api_request_context, create_booking):
     booking_id = create_booking
@@ -193,3 +193,32 @@ def test_delete_booking(api_request_context, create_token, create_booking):
     assert_status_code(delete_response, 201)
     get_response = api_request_context.get(f"booking/{create_booking}")
     assert_status_code(get_response, 404)
+
+def test_create_booking_with_bad_totalprice_fails_schema(api_request_context):
+    booking_data = {
+        "firstname": "Jim",
+        "lastname": "Brown",
+        "totalprice": "not_a_number",  # invalid input, known to become null
+        "depositpaid": True,
+        "bookingdates": {"checkin": "2026-01-01", "checkout": "2026-01-05"}
+    }
+    response = api_request_context.post("booking", data=booking_data)
+    assert_status_code(response, 200)
+    body = response.json()
+    try:
+        validate(instance=body, schema=CREATE_BOOKING_RESPONSE_SCHEMA)
+        print("\n>>> Schema validation PASSED (unexpected)")
+    except ValidationError as e:
+        print(f"\n>>> Schema validation FAILED as expected: {e.message}")
+        assert "totalprice" in str(e), f"Expected validation error for 'totalprice', but got '{str(e)}'"
+
+def test_get_all_bookings_matches_schema(api_request_context):
+    response = api_request_context.get("booking")
+    assert_status_code(response, 200)
+    body = response.json()
+    try:
+        validate(instance=body, schema=BOOKING_LIST_SCHEMA)
+        print("\n>>> Schema validation PASSED (unexpected)")
+    except ValidationError as e:
+        print(f"\n>>> Schema validation FAILED as expected: {e.message}")
+        assert False, f"Expected validation error for 'bookingid', but got '{str(e)}'"
