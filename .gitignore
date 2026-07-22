@@ -1,0 +1,32 @@
+# Python bytecode / cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Pytest cache
+.pytest_cache/
+
+# Virtual environments (if you set one up later)
+venv/
+.venv/
+env/
+
+# Allure reporting output (regenerated on every run)
+allure-results/
+allure-report/
+
+# Playwright
+playwright-report/
+test-results/
+
+# Environment variables / secrets (if you ever create a local .env file)
+.env
+
+# IDE / editor settings
+.vscode/
+.idea/
+
+# OS-specific junk files
+.DS_Store
+Thumbs.db
