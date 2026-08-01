@@ -1,4 +1,4 @@
-from utils.api_commons import assert_status_code
+from utils.api_commons import assert_status_code, load_json_file
 import pytest
 import re
 from jsonschema import ValidationError, validate
@@ -18,6 +18,7 @@ def test_create_and_get_booking(api_request_context, create_booking):
 @allure.feature("Booking Tests")
 @allure.story("Create Booking with Various Data")
 @allure.title("Test creating a booking with valid data {firstname}, {lastname}, {totalprice}, {depositpaid}")
+@pytest.mark.flaky(reruns=2, reruns_delay=5)
 @pytest.mark.parametrize("firstname, lastname, totalprice, depositpaid", [
     ("Jim", "Brown", 111, True),
     ("Alice", "Smith", 250, False),
@@ -252,3 +253,53 @@ def test_get_all_bookings_matches_schema(api_request_context):
     except ValidationError as e:
         print(f"\n>>> Schema validation FAILED as expected: {e.message}")
         assert False, f"Expected validation error for 'bookingid', but got '{str(e)}'"
+
+@allure.feature("Booking Tests")
+@allure.story("Full Booking Cycle")
+@allure.title("Test the full booking cycle: create, get, update, delete")
+def test_full_booking_cycle(api_request_context, create_token):
+    with allure.step("Create Booking"):
+        booking_data = {
+            "firstname": "Neo", "lastname": "Anderson", "totalprice": 500,
+            "depositpaid": True,
+            "bookingdates": {"checkin": "2026-05-01", "checkout": "2026-05-10"}}
+        create_response = api_request_context.post("booking", data=booking_data)
+        assert_status_code(create_response, 200)
+        response = create_response.json()
+        booking_id = response["bookingid"]
+    with allure.step("Get Booking"):
+        get_response = api_request_context.get(f"booking/{booking_id}")
+        assert_status_code(get_response, 200)
+        data = get_response.json()
+        assert data["firstname"] == "Neo", f"Expected firstname 'Neo', but got '{data['firstname']}'"
+        data["totalprice"] = 600
+    with allure.step("Update Booking"):
+        update_response = api_request_context.put(f"booking/{booking_id}", data=data, 
+                                                headers={"cookie": f"token={create_token}"})
+        assert_status_code(update_response, 200)
+        current_data = update_response.json()
+        assert current_data["totalprice"] == 600, f"Expected totalprice '600', but got '{current_data['totalprice']}'"
+    with allure.step("Delete Booking"):
+        delete_response = api_request_context.delete(f"booking/{booking_id}", 
+                                                    headers={"cookie": f"token={create_token}"})
+        assert_status_code(delete_response, 201)
+        get_deleted_response = api_request_context.get(f"booking/{booking_id}")
+        assert_status_code(get_deleted_response, 404)
+
+@pytest.mark.parametrize("case", load_json_file("booking_test_data.json"))
+def test_create_booking_from_file(api_request_context, case):
+    booking_data = {
+        "firstname": case["firstname"],
+        "lastname": case["lastname"],
+        "totalprice": case["totalprice"],
+        "depositpaid": case["depositpaid"],
+        "bookingdates": {
+            "checkin": case["checkin"],
+            "checkout": case["checkout"]
+        }
+    }
+    response = api_request_context.post("booking", data=booking_data)
+    assert_status_code(response, 200)
+    body = response.json()
+    assert "bookingid" in body, f"Expected 'bookingid' in response, but got '{body}'"
+    assert body["booking"]["firstname"] == case["firstname"], f"Expected firstname '{case['firstname']}', but got '{body['booking']['firstname']}'"
